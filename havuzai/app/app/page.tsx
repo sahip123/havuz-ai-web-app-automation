@@ -80,8 +80,8 @@ function isContactValid(form: FormData): boolean {
   // Telefon: Türkiye cep numarası — 10, 11 veya 12 hane (ülke kodu dahil) olabilir
   const phoneOk = phoneDigits.length === 10 || phoneDigits.length === 11 || phoneDigits.length === 12;
 
-  // İl + İlçe seçilmiş olmalı (StepContact bu alanı "İlçe, İl" formatında dolduruyor)
-  const cityOk = city.length > 0;
+  // İl + İlçe seçilmiş olmalı (StepContact ilçe seçilince "İlçe, İl", sadece il seçiliyse "İl" yazar)
+  const cityOk = city.includes(",");
 
   // Adres artık sadece sokak/cadde/bina no — il/ilçe ayrı seçildiği için eşik düşürüldü
   const addressOk = address.length >= 5;

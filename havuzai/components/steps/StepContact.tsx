@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { FormData } from "@/app/app/page";
+import geo from "@/lib/geo-data.json";
 
 interface Props { form: FormData; update: (d: Partial<FormData>) => void; }
 
@@ -47,56 +48,26 @@ function Field({ label, value, onChange, placeholder, type = "text", hint }: Fie
 
 interface Place { id: number; name: string; }
 
+// İl/ilçe listesi forma gömülü: ayrı istek atılmaz, bağlantı sorununda liste boş kalmaz.
+const provinces: Place[] = geo.provinces;
+const districtsByProvince = geo.districts as Record<string, Place[]>;
+
+/** Geri gelindiğinde "İlçe, İl" (veya sadece "İl") metninden seçimleri geri kurar. */
+function parseCity(city: string): { provinceId: string; districtId: string } {
+  const parts = city.split(",").map((s) => s.trim());
+  const province = provinces.find((p) => p.name === parts[parts.length - 1]);
+  if (!province) return { provinceId: "", districtId: "" };
+  const district = parts.length > 1
+    ? districtsByProvince[province.id]?.find((d) => d.name === parts[0])
+    : undefined;
+  return { provinceId: String(province.id), districtId: district ? String(district.id) : "" };
+}
+
 export default function StepContact({ form, update }: Props) {
-  const [provinces, setProvinces]   = useState<Place[]>([]);
-  const [districts, setDistricts]   = useState<Place[]>([]);
-  const [provinceId, setProvinceId] = useState<string>("");
-  const [districtId, setDistrictId] = useState<string>("");
-  const [loadingProv, setLoadingProv] = useState(true);
-  const [loadingDist, setLoadingDist] = useState(false);
-
-  // İlleri bir kez yükle — kendi sunucumuzdaki proxy route'u üzerinden (CORS/ağ riskini bertaraf eder)
-  useEffect(() => {
-    fetch("/api/geo/provinces")
-      .then((r) => r.json())
-      .then((d) => setProvinces(d.provinces || []))
-      .catch(() => setProvinces([]))
-      .finally(() => setLoadingProv(false));
-  }, []);
-
-  // Geri gelindiğinde (form.customerCity zaten "İlçe, İl" içeriyorsa) seçimleri geri kur
-  useEffect(() => {
-    if (!provinces.length || !form.customerCity) return;
-    const parts = form.customerCity.split(",").map((s) => s.trim());
-    const provinceName = parts[parts.length - 1];
-    const match = provinces.find((p) => p.name === provinceName);
-    if (match && String(match.id) !== provinceId) {
-      setProvinceId(String(match.id));
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [provinces]);
-
-  // İl seçilince o ile ait ilçeleri yükle — kendi sunucumuzdaki proxy route'u üzerinden
-  useEffect(() => {
-    if (!provinceId) { setDistricts([]); return; }
-    setLoadingDist(true);
-    fetch(`/api/geo/districts?provinceId=${provinceId}`)
-      .then((r) => r.json())
-      .then((d) => {
-        const list: Place[] = d.districts || [];
-        setDistricts(list);
-        // Geri gelindiyse ilçeyi de eşleştirip seç
-        if (form.customerCity) {
-          const parts = form.customerCity.split(",").map((s) => s.trim());
-          const districtName = parts[0];
-          const match = list.find((x) => x.name === districtName);
-          if (match) setDistrictId(String(match.id));
-        }
-      })
-      .catch(() => setDistricts([]))
-      .finally(() => setLoadingDist(false));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [provinceId]);
+  const [initial] = useState(() => parseCity(form.customerCity));
+  const [provinceId, setProvinceId] = useState<string>(initial.provinceId);
+  const [districtId, setDistrictId] = useState<string>(initial.districtId);
+  const districts = districtsByProvince[provinceId] ?? [];
 
   const handleProvinceChange = (id: string) => {
     setProvinceId(id);
@@ -109,7 +80,7 @@ export default function StepContact({ form, update }: Props) {
     setDistrictId(id);
     const p = provinces.find((x) => String(x.id) === provinceId);
     const d = districts.find((x) => String(x.id) === id);
-    if (p && d) update({ customerCity: `${d.name}, ${p.name}` });
+    if (p) update({ customerCity: d ? `${d.name}, ${p.name}` : p.name });
   };
 
   const selectCls = "input-base";
@@ -149,10 +120,9 @@ export default function StepContact({ form, update }: Props) {
             <select
               className={selectCls}
               value={provinceId}
-              disabled={loadingProv}
               onChange={(e) => handleProvinceChange(e.target.value)}
             >
-              <option value="">{loadingProv ? "Yükleniyor..." : "İl seçin"}</option>
+              <option value="">İl seçin</option>
               {provinces.map((p) => (
                 <option key={p.id} value={p.id}>{p.name}</option>
               ))}
@@ -165,11 +135,11 @@ export default function StepContact({ form, update }: Props) {
             <select
               className={selectCls}
               value={districtId}
-              disabled={!provinceId || loadingDist}
+              disabled={!provinceId}
               onChange={(e) => handleDistrictChange(e.target.value)}
             >
               <option value="">
-                {!provinceId ? "Önce il seçin" : loadingDist ? "Yükleniyor..." : "İlçe seçin"}
+                {!provinceId ? "Önce il seçin" : "İlçe seçin"}
               </option>
               {districts.map((d) => (
                 <option key={d.id} value={d.id}>{d.name}</option>
